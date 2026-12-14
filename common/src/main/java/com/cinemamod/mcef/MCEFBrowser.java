@@ -20,6 +20,7 @@
 
 package com.cinemamod.mcef;
 
+import com.cinemamod.mcef.internal.MCEFKeypadInput;
 import com.cinemamod.mcef.listeners.MCEFCursorChangeListener;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -76,6 +77,12 @@ public class MCEFBrowser extends CefBrowserOsr {
      * CEF is a bit odd and implements mouse buttons as a part of modifier flags.
      */
     private int btnMask = 0;
+    /**
+     * Makes the numeric keypad type in text fields on Windows, null on other platforms.
+     */
+    private final MCEFKeypadInput keypadInput = MCEFPlatform.getPlatform().isWindows()
+            ? new MCEFKeypadInput(this::sendKey, GLFW::glfwGetKeyScancode)
+            : null;
 
     // Data relating to popups and graphics
     // Marked as protected in-case a mod wants to extend MCEFBrowser and override the repaint logic
@@ -253,9 +260,9 @@ public class MCEFBrowser extends CefBrowserOsr {
             }
         }
 
-        CefKeyEvent e = new CefKeyEvent(CefKeyEvent.KEY_PRESS, keyCode, (char) keyCode, modifiers);
-        e.scancode = scanCode;
-        sendKeyEvent(e);
+        if (keypadInput != null && keypadInput.press(keyCode, scanCode, modifiers)) return;
+
+        sendKey(true, keyCode, scanCode, modifiers);
     }
 
     public void sendKeyRelease(int keyCode, long scanCode, int modifiers) {
@@ -271,9 +278,9 @@ public class MCEFBrowser extends CefBrowserOsr {
             }
         }
 
-        CefKeyEvent e = new CefKeyEvent(CefKeyEvent.KEY_RELEASE, keyCode, (char) keyCode, modifiers);
-        e.scancode = scanCode;
-        sendKeyEvent(e);
+        if (keypadInput != null && keypadInput.release(keyCode, modifiers)) return;
+
+        sendKey(false, keyCode, scanCode, modifiers);
     }
 
     public void sendKeyTyped(char c, int modifiers) {
@@ -289,8 +296,22 @@ public class MCEFBrowser extends CefBrowserOsr {
             }
         }
 
+        if (keypadInput != null) keypadInput.typed(c);
+
         CefKeyEvent e = new CefKeyEvent(CefKeyEvent.KEY_TYPE, c, c, modifiers);
         sendKeyEvent(e);
+    }
+
+    private void sendKey(boolean press, int keyCode, long scanCode, int modifiers) {
+        CefKeyEvent e = new CefKeyEvent(press ? CefKeyEvent.KEY_PRESS : CefKeyEvent.KEY_RELEASE, keyCode, (char) keyCode, modifiers);
+        e.scancode = scanCode;
+        sendKeyEvent(e);
+    }
+
+    @Override
+    public void setFocus(boolean enable) {
+        if (!enable && keypadInput != null) keypadInput.reset();
+        super.setFocus(enable);
     }
 
     public void sendMouseMove(int mouseX, int mouseY) {
